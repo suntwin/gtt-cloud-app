@@ -3,6 +3,7 @@
 // Needs Node 22+ and TradingView Desktop started with remote debugging (the same port the TradingView MCP uses).
 const http = require('http')
 const { exec } = require('child_process')
+const { createShelfFeed } = require('./hourly-shelf')
 
 const PORT = +process.env.TV_BRIDGE_PORT || 9333
 const CDP_PORTS = process.env.TV_CDP_PORT ? [+process.env.TV_CDP_PORT] : [9222, 9223, 9229]
@@ -449,6 +450,8 @@ async function avwapBatch(market, syms) {
   return out
 }
 
+const scanHourlyShelves = createShelfFeed(yahooSym)
+
 http.createServer(async (req, res) => {
   const origin = req.headers.origin
   const ok = !origin || ORIGINS.some((o) => o.test(origin))
@@ -460,7 +463,16 @@ http.createServer(async (req, res) => {
   if (!ok) return send(403, { ok: false, error: 'origin not allowed' })
   if (req.method === 'OPTIONS') return send(204, {})
   const u = new URL(req.url, 'http://x')
-  if (u.pathname === '/ping') return send(200, { ok: true, app: 'tv-bridge', lists: true, crypto: true, quotes: true, avwap: true, listop: true, cwatch: true, listadd: true, crsort: true, circuit: true })
+  if (u.pathname === '/ping') return send(200, { ok: true, app: 'tv-bridge', lists: true, crypto: true, quotes: true, avwap: true, hourly_shelves: true, listop: true, cwatch: true, listadd: true, crsort: true, circuit: true })
+  if (u.pathname === '/hourly-shelves') {
+    const market = u.searchParams.get('market')
+    const syms = [...new Set((u.searchParams.get('syms') || '').toUpperCase().split(',').map(s => s.trim()))]
+    if (!['NSE', 'USA'].includes(market) || syms.length > 24 || !syms.every(s => QUOTE_SYM.test(s))) {
+      return send(400, { ok: false, error: 'Choose NSE or USA and supply 1 to 24 tickers.' })
+    }
+    try { return send(200, await scanHourlyShelves(market, syms)) }
+    catch (e) { return send(502, { ok: false, error: e.message }) }
+  }
   if (u.pathname === '/quotes') {
     const mk = (u.searchParams.get('market') || 'NSE').toUpperCase()
     const syms = [...new Set((u.searchParams.get('syms') || '').toUpperCase().split(',').map((x) => x.trim()).filter((x) => QUOTE_SYM.test(x)))].slice(0, 400)
