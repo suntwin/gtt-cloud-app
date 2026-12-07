@@ -490,7 +490,11 @@ http.createServer(async (req, res) => {
     if (!['NSE', 'USA'].includes(market) || syms.length > 24 || !syms.every(s => QUOTE_SYM.test(s))) {
       return send(400, { ok: false, error: 'Choose NSE or USA and supply 1 to 24 tickers.' })
     }
-    try { return send(200, await scanHourlyShelves(market, syms)) }
+    const day = u.searchParams.get('day')
+    if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || new Date(day).toJSON()?.slice(0, 10) !== day)) {
+      return send(400, { ok: false, error: 'Choose a valid session date.' })
+    }
+    try { return send(200, await scanHourlyShelves(market, syms, undefined, day)) }
     catch (e) { return send(502, { ok: false, error: e.message }) }
   }
   if (u.pathname === '/quotes') {
