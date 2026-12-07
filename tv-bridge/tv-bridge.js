@@ -417,6 +417,25 @@ function yahooSym(sym, market) {
   const s = String(sym).toUpperCase()
   return market === 'NSE' ? `${s}.NS` : s.replace(/\./g, '-')
 }
+function dailyAvwap(bars) {
+  bars = bars.slice(-100)
+  if (bars.length < 30) return null
+  let hi = -1, k = -1
+  bars.forEach((bar, j) => { if (bar[1] >= hi) { hi = bar[1]; k = j } })
+  let pv = 0, vv = 0
+  for (let j = k; j < bars.length; j++) {
+    const [, h, l, c, v] = bars[j]
+    pv += (h + l + c) / 3 * (v || 0)
+    vv += v || 0
+  }
+  if (!vv) return null
+  const last = bars[bars.length - 1], r20 = bars.slice(-20)
+  const adr = r20.reduce((sum, bar) => sum + (bar[1] / bar[2] - 1), 0) / r20.length * 100
+  const day = (t) => new Date(t * 1000).toISOString().slice(0, 10)
+  return { avwap: pv / vv, anchor_date: day(bars[k][0]), anchor_high: hi,
+    close: last[3], bar_date: day(last[0]), adr_pct: adr }
+}
+
 async function avwapFromYahoo(sym, market) {
   const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym(sym, market))}?range=8mo&interval=1d`,
     { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) })
@@ -424,22 +443,23 @@ async function avwapFromYahoo(sym, market) {
   const res = (await r.json())?.chart?.result?.[0]
   const q = res?.indicators?.quote?.[0], ts = res?.timestamp
   if (!q || !ts) return null
-  let bars = ts.map((t, i) => [t, q.high[i], q.low[i], q.close[i], q.volume[i]]).filter((b) => b[1] != null && b[2] != null && b[3] != null)
-  // during the session leave today's unfinished bar out: the AVWAP to beat is the one as of the last close
+  const bars = ts.map((t, i) => [t, q.high[i], q.low[i], q.close[i], q.volume[i], q.open?.[i]])
+    .filter(bar => bar.slice(1, 4).every(value => Number.isFinite(value) && value > 0))
+  if (!bars.length) return null
+  const latest = bars[bars.length - 1]
+  const previous = dailyAvwap(bars.slice(0, -1))
   const reg = res.meta?.currentTradingPeriod?.regular, nowS = Date.now() / 1000
-  if (reg && nowS >= reg.start && nowS < reg.end && bars.length && bars[bars.length - 1][0] >= reg.start) bars = bars.slice(0, -1)
-  bars = bars.slice(-100)
-  if (bars.length < 30) return null
-  let hi = -1, k = -1
-  bars.forEach((b, j) => { if (b[1] >= hi) { hi = b[1]; k = j } })
-  let pv = 0, vv = 0
-  for (let j = k; j < bars.length; j++) { const [, h, l, c, v] = bars[j]; pv += (h + l + c) / 3 * (v || 0); vv += v || 0 }
-  if (!vv) return null
-  const last = bars[bars.length - 1], r20 = bars.slice(-20)
-  const adr = r20.reduce((t, b) => t + (b[1] / b[2] - 1), 0) / r20.length * 100, av = pv / vv
-  const d = (t) => new Date(t * 1000).toISOString().slice(0, 10)
-  return { avwap: +av.toFixed(4), anchor_date: d(bars[k][0]), anchor_high: hi, close: last[3], bar_date: d(last[0]),
-           adr_pct: +adr.toFixed(3), dist_adr: +((last[3] - av) / (last[3] * adr / 100)).toFixed(3), source: 'yahoo' }
+  const current = reg && nowS >= reg.start && nowS < reg.end && latest[0] >= reg.start ? previous : dailyAvwap(bars)
+  if (!current) return null
+  const session = previous && Number.isFinite(latest[5]) && latest[5] > 0 ? {
+    day: new Date(latest[0] * 1000).toISOString().slice(0, 10),
+    prior_day: previous.bar_date,
+    open: latest[5], last: latest[3], prior_close: previous.close,
+    avwap: previous.avwap, anchor_date: previous.anchor_date, adr_pct: previous.adr_pct,
+  } : null
+  const { avwap, close, adr_pct } = current
+  return { ...current, avwap: +avwap.toFixed(4), adr_pct: +adr_pct.toFixed(3),
+    dist_adr: +((close - avwap) / (close * adr_pct / 100)).toFixed(3), source: 'yahoo', stock_session: session }
 }
 async function avwapBatch(market, syms) {
   const out = {}
