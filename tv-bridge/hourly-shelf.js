@@ -100,11 +100,13 @@ function createShelfFeed(yahooSym, fetcher = fetch) {
       else active--
     }
   }
-  return async function scan(market, syms, now = Date.now() / 1000) {
-    const { day, minute } = marketTime(market, now)
+  return async function scan(market, syms, now = Date.now() / 1000, requestedDay) {
+    const { day: today, minute } = marketTime(market, now)
+    const day = requestedDay || today
     const { open, close } = MARKETS[market]
-    const completed = Math.floor((Math.min(minute, close) - open) / 60)
-    const closed = minute >= close
+    if (day > today) return { day, checked: [], hits: [], waiting: true }
+    const closed = day < today || minute >= close
+    const completed = Math.floor(((closed ? close : minute) - open) / 60)
     if (completed < 3) return { day, checked: [], hits: [], waiting: true }
     const key = `${day}:${completed}:${closed}`
     for (const [k, v] of cache) if (now - v.at > 86400) cache.delete(k)
