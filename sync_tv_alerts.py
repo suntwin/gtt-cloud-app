@@ -89,22 +89,17 @@ def node_exe():
 
 
 def fetch_alerts():
-    """Run `tv alert list` from tradingview-mcp and return the alerts list (raises on failure)."""
-    cli = TVMCP_DIR / "src" / "cli" / "index.js"
-    if not cli.exists():
-        raise RuntimeError(f"tradingview-mcp CLI not found at {cli} (set TVMCP_DIR)")
-    flags = 0x08000000 if os.name == "nt" else 0          # CREATE_NO_WINDOW: no console flash
-    p = subprocess.run([node_exe(), str(cli), "alert", "list"], cwd=str(TVMCP_DIR), capture_output=True,
-                       text=True, encoding="utf-8", timeout=90, creationflags=flags)
-    if p.returncode != 0:
-        msg = (p.stderr or p.stdout or "").strip()[-400:]
-        if p.returncode == 2:
-            msg = "TradingView isn't reachable on port 9222 - open it in debug mode. " + msg
-        raise RuntimeError(msg or f"tv alert list failed (exit {p.returncode})")
-    data = json.loads(p.stdout)
-    if data.get("error") and not data.get("alerts"):
-        raise RuntimeError(f"TradingView returned: {data['error']} (are you logged in?)")
-    return data.get("alerts") or []
+    """Read TradingView alerts using the desktop session without exporting webhook keys."""
+    reader = HERE / "read_tv_alerts.mjs"
+    connection = TVMCP_DIR / "src" / "connection.js"
+    if not connection.exists():
+        raise RuntimeError(f"TradingView connection module not found at {connection} (set TVMCP_DIR)")
+    flags = 0x08000000 if os.name == "nt" else 0
+    result = subprocess.run([node_exe(), str(reader), str(connection)], capture_output=True,
+                            text=True, encoding="utf-8", timeout=90, creationflags=flags)
+    if result.returncode:
+        raise RuntimeError("Could not read TradingView alerts. Check that Desktop is open in debug mode and signed in.")
+    return json.loads(result.stdout)
 
 
 def market_of(exchange):
