@@ -152,7 +152,7 @@ async function readLists(prefix) {
   try { t = await findTarget() } catch { return null }
   const expr = `fetch('/api/v1/symbols_list/custom/', { credentials: 'include' }).then((r) => r.json()).then((all) => {
     const out = {}
-    for (const l of all) { const m = String(l.name || '').match(/^${prefix} (Leading|Mediocre|Lagging|Inbox)$/); if (m) out[m[1]] = (l.symbols || []).filter((s) => !String(s).startsWith('###')) }
+    for (const l of all) { const m = String(l.name || '').match(/^${prefix} (Leading|Low ADR|Mediocre|Lagging|Inbox)$/); if (m) out[m[1]] = (l.symbols || []).filter((s) => !String(s).startsWith('###')) }
     return out })`
   const [r] = await cdp(t.webSocketDebuggerUrl, [{ method: 'Runtime.evaluate', params: { expression: expr, awaitPromise: true, returnByValue: true } }])
   return r?.result?.value || null
@@ -167,7 +167,7 @@ async function pageListOp({ P, S, TO }) {        // stringified and run in Tradi
   const r = await fetch('/api/v1/symbols_list/custom/', { credentials: 'include' })
   if (!r.ok) return { ok: false, error: 'lists HTTP ' + r.status }
   const mine = {}
-  for (const l of await r.json()) { const m = String(l.name || '').match(new RegExp('^' + P + ' (Leading|Mediocre|Lagging|Inbox)$')); if (m) mine[m[1]] = l }
+  for (const l of await r.json()) { const m = String(l.name || '').match(new RegExp('^' + P + ' (Leading|Low ADR|Mediocre|Lagging|Inbox)$')); if (m) mine[m[1]] = l }
   let full = S.includes(':') ? S.toUpperCase() : null
   const was = []
   for (const [tier, l] of Object.entries(mine)) {
@@ -483,7 +483,7 @@ http.createServer(async (req, res) => {
   if (!ok) return send(403, { ok: false, error: 'origin not allowed' })
   if (req.method === 'OPTIONS') return send(204, {})
   const u = new URL(req.url, 'http://x')
-  if (u.pathname === '/ping') return send(200, { ok: true, app: 'tv-bridge', lists: true, crypto: true, quotes: true, avwap: true, hourly_shelves: true, listop: true, cwatch: true, listadd: true, crsort: true, circuit: true })
+  if (u.pathname === '/ping') return send(200, { ok: true, app: 'tv-bridge', lists: true, low_adr: true, crypto: true, quotes: true, avwap: true, hourly_shelves: true, listop: true, cwatch: true, listadd: true, crsort: true, circuit: true })
   if (u.pathname === '/hourly-shelves') {
     const market = u.searchParams.get('market')
     const syms = [...new Set((u.searchParams.get('syms') || '').toUpperCase().split(',').map(s => s.trim()))]
